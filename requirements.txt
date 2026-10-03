@@ -1,5 +1,15 @@
-mcp>=1.0.0
+# AlphaCAM MCP bridge dependencies.
+# NOTE: keep this file ASCII-only. pip decodes requirements files using the
+# system locale (cp936 on this machine), so non-ASCII comments make
+# `pip install -r requirements.txt` fail with UnicodeDecodeError.
+mcp>=1.23.0
 pywin32>=306
-# Optional (for SSE/HTTP mode):
-# uvicorn>=0.20.0
-# starlette>=0.27.0
+
+# About SSE/HTTP mode (`python server.py --port <n>`):
+# starlette / uvicorn / sse-starlette are pulled in by mcp itself and are
+# deliberately NOT listed here. The floor is 1.23.0 rather than 1.0.0:
+#   1) mcp 1.0.0 did not require uvicorn (1.9.4 does), so early releases broke
+#      `--port` with: ImportError: No module named 'uvicorn';
+#   2) SseServerTransport only gained its security_settings argument in 1.23.0,
+#      and server.py uses it to enable DNS-rebinding protection on the
+#      unauthenticated HTTP endpoint.

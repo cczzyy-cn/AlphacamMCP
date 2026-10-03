@@ -29,7 +29,7 @@
 | `open_vba_editor.py` | 自动激活/最大化 AlphaCAM 窗口并打开 VBA 编辑器（Alt+F11） |
 | `install.bat` | Windows 一键安装脚本 |
 | `install_ccc.py` | 把 `CCC功能/` 的模块安装进 AlphaCAM |
-| `install_vba.py` | VBA 代码安装脚本 —— ⚠️ 路径**硬编码指向另一个工程**，已失效，仅作留档 |
+| `install_vba.py` | ⚠️ **已废弃**：旧版把源码路径硬编码指向另一个工程，且会把模块写入 `ActiveVBProject`（通常就是 CDM 生产工程）。现仅打印替代做法并以退出码 2 结束，**不执行任何安装**。CCC 用 `install_ccc.py`，CDM 走 `tools/` 部署闭环 |
 | `backup_cdm_arb.py` | 一键备份 `CDM.arb`（含 OLE 完整性校验与 `--keep N` 轮转） |
 | `make_icons.py` | 生成工具栏 BMP 图标的工具 |
 | `update_adoor_mirror.py` | 更新 AdoorEvents 模块：`L0orR1 = 0` 时按竖直中线镜像门型 |
@@ -76,6 +76,27 @@ pip install -r requirements.txt
   }
 }
 ```
+
+### 运行模式（stdio / SSE）
+
+默认（不带 `--port`）走 **stdio**，由 AI 客户端直接拉起进程，**无网络监听**，推荐日常使用。
+
+`--port` / `ALPHACAM_PORT` 会切到 **SSE over HTTP**，并固定只监听 `127.0.0.1`：
+
+```bash
+python server.py --port 8080
+```
+
+该模式的依赖（`starlette` / `uvicorn` / `sse-starlette`）由 `mcp` 包自带，**不需要**额外安装；
+但 `requirements.txt` 把下限钉在 `mcp>=1.23.0`，因为更早的 mcp 不带 `uvicorn`、且没有
+`SseServerTransport.security_settings`（缺了 `--port` 会直接报错）。
+
+HTTP 模式默认无认证，因此 `server.py` 已为传输层开启 **DNS rebinding 防护**
+（`allowed_hosts` / `allowed_origins` 只允许 loopback，与 SDK 给 FastMCP 的 localhost 默认值一致）：
+伪造 Host / 外部 Origin 的请求会被 `421` / `403` 拒绝，本机网页客户端仍可正常连接。
+
+> ⚠️ `ALPHACAM_SSE_TOKEN`（`mcp_bridge/config.py` 的 `get_sse_token()`）目前**没有被 `server.py` 使用**，
+> 即 HTTP 模式实际上没有 Bearer 校验。需要认证后再对外开放端口，请先补上校验逻辑。
 
 ## MCP 工具清单（69 个）
 
