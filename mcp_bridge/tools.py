@@ -295,26 +295,31 @@ async def handle_create_line(acam, x1, y1, x2, y2, **kw):
     return acam.create_line(x1, y1, x2, y2)
 
 @mcp_tool("create_polygon",
-    "Create a regular polygon.",
-    radius={"type": "number", "description": "Circumscribed radius"},
+    "Create a regular polygon. diameter = base circle DIAMETER (not radius).",
+    diameter={"type": "number", "description": "Diameter of the base circle"},
     sides={"type": "integer", "description": "Number of sides"},
     xc={"type": "number", "description": "Center X"},
     yc={"type": "number", "description": "Center Y"},
-    start_angle={"type": "number", "description": "Start angle in degrees"},
+    inside_circle={"type": "boolean",
+                   "description": "True = vertices lie on the circle; False = sides touch it"},
 )
-async def handle_create_polygon(acam, radius, sides, xc, yc, start_angle=0, **kw):
-    return acam.create_polygon(radius, sides, xc, yc, start_angle)
+async def handle_create_polygon(acam, diameter, sides, xc=0, yc=0,
+                                inside_circle=True, **kw):
+    return acam.create_polygon(diameter, sides, xc, yc, inside_circle)
 
 @mcp_tool("create_ellipse",
-    "Create an ellipse.",
-    maj_ax={"type": "number", "description": "Major axis length"},
-    min_ax={"type": "number", "description": "Minor axis length"},
+    "Create an ellipse. width/height are the FULL X/Y dimensions; "
+    "the AlphaCAM API has no rotation parameter.",
+    width={"type": "number", "description": "Full X dimension"},
+    height={"type": "number", "description": "Full Y dimension"},
     xc={"type": "number", "description": "Center X"},
     yc={"type": "number", "description": "Center Y"},
-    angle={"type": "number", "description": "Rotation angle"},
+    num_quads={"type": "integer", "description": "Quadrants; 4 = full ellipse"},
+    arcs_per_quad={"type": "integer", "description": "Arcs per quadrant (usually 4)"},
 )
-async def handle_create_ellipse(acam, maj_ax, min_ax, xc, yc, angle=0, **kw):
-    return acam.create_ellipse(maj_ax, min_ax, xc, yc, angle)
+async def handle_create_ellipse(acam, width, height, xc=0, yc=0,
+                                num_quads=4, arcs_per_quad=4, **kw):
+    return acam.create_ellipse(width, height, xc, yc, num_quads, arcs_per_quad)
 
 @mcp_tool("create_text",
     "Create a text annotation on the drawing.",
@@ -711,13 +716,15 @@ async def handle_view_zoom_extents(acam, **kw):
 
 @mcp_tool("view_zoom_window",
     "Zoom to a rectangular window defined by two corners.",
-    x1={"type": "number", "description": "First corner X"},
-    y1={"type": "number", "description": "First corner Y"},
-    x2={"type": "number", "description": "Second corner X"},
-    y2={"type": "number", "description": "Second corner Y"},
+    x1={"type": "number", "description": "Minimum X"},
+    y1={"type": "number", "description": "Minimum Y"},
+    x2={"type": "number", "description": "Maximum X"},
+    y2={"type": "number", "description": "Maximum Y"},
+    margin_percent={"type": "number",
+                    "description": "Margin to leave, percent 0-99 (default 5)"},
 )
-async def handle_view_zoom_window(acam, x1, y1, x2, y2, **kw):
-    return acam.view_zoom_window(x1, y1, x2, y2)
+async def handle_view_zoom_window(acam, x1, y1, x2, y2, margin_percent=5, **kw):
+    return acam.view_zoom_window(x1, y1, x2, y2, margin_percent)
 
 @mcp_tool("view_set_direction",
     "Set the 3D view direction.",

@@ -812,21 +812,42 @@ class AlphaCAM:
         p = drw.Create2DLine(x1, y1, x2, y2)
         return {"path_type": self._path_type_name(p), "length": p.Length}
 
-    def create_polygon(self, xc, yc, radius, sides,
-                       start_angle=0) -> dict:
-        """Create a regular polygon."""
+    def create_polygon(self, diameter: float, sides: int, xc: float = 0,
+                       yc: float = 0, inside_circle: bool = True) -> dict:
+        """Create a regular polygon.
+
+        API note (verified against the tempacamapi reference): the real
+        signature is ``CreatePolygon(Diameter, NumSides, InsideCircle, CenterX,
+        CenterY)`` -- the base circle's *diameter*, not a radius, and there is
+        no start angle. The previous wrapper passed (xc, yc, radius, sides,
+        start_angle); the argument count happened to match, so instead of
+        raising it silently produced nonsense geometry.
+        """
         drw = self.active_drawing
         if drw is None:
             raise AlphaCAMError("No active drawing")
-        p = drw.CreatePolygon(xc, yc, radius, sides, start_angle)
+        p = drw.CreatePolygon(float(diameter), int(sides),
+                              bool(inside_circle), float(xc), float(yc))
         return {"path_type": self._path_type_name(p), "length": p.Length}
 
-    def create_ellipse(self, xc, yc, maj_ax, min_ax, angle=0) -> dict:
-        """Create an ellipse."""
+    def create_ellipse(self, width: float, height: float, xc: float = 0,
+                       yc: float = 0, num_quads: int = 4,
+                       arcs_per_quad: int = 4) -> dict:
+        """Create an ellipse.
+
+        API note (verified against the tempacamapi reference): the real
+        signature is ``CreateEllipse(Width, Height, NumQuads, NumArcsPerQuad,
+        CenterX, CenterY)`` -- Width/Height are the **full** X/Y dimensions, and
+        there is **no rotation argument** (use an ellipse with the long
+        dimension on X, or build the shape from arcs). The previous wrapper
+        passed 5 positional args and always failed with "无效的参数数目"
+        (DISP_E_BADPARAMCOUNT).
+        """
         drw = self.active_drawing
         if drw is None:
             raise AlphaCAMError("No active drawing")
-        p = drw.CreateEllipse(xc, yc, maj_ax, min_ax, angle)
+        p = drw.CreateEllipse(float(width), float(height), int(num_quads),
+                              int(arcs_per_quad), float(xc), float(yc))
         return {"path_type": self._path_type_name(p), "length": p.Length}
 
     def create_text(self, text: str, height: float, x: float, y: float,
@@ -880,21 +901,34 @@ class AlphaCAM:
                 "visible": lyr.Visible, "locked": lyr.Lock}
 
     def list_layers(self) -> list[dict]:
-        """List all layers."""
+        """List all layers.
+
+        API note (verified against the tempacamapi reference and on a live
+        drawing): ``Drawing.GetLayer`` returns the **active user layer** and
+        takes no argument, so ``GetLayer(i)`` fails with "GetLayer() takes 1
+        positional argument but 2 were given". Enumeration is
+        ``GetFirstLayer()`` followed by ``Layer.GetNext()`` until it yields
+        ``None`` -- both are methods, not properties.
+        """
         drw = self.active_drawing
         if drw is None:
             return []
         result = []
         try:
             count = drw.GetLayerCount()
-            for i in range(1, count + 1):
-                lyr = drw.GetLayer(i)
+            layer = drw.GetFirstLayer()
+            for index in range(1, count + 1):
+                if layer is None:
+                    break
                 result.append({
-                    "name": lyr.Name,
-                    "active": lyr.Active,
-                    "visible": lyr.Visible,
-                    "locked": lyr.Lock,
+                    "index": index,
+                    "name": self._safe_get(layer, "Name", ""),
+                    "active": bool(self._safe_get(layer, "Active", False)),
+                    "visible": bool(self._safe_get(layer, "Visible", False)),
+                    "locked": bool(self._safe_get(layer, "Lock", False)),
+                    "special": bool(self._safe_get(layer, "Special", 0)),
                 })
+                layer = layer.GetNext()
         except Exception as exc:
             result.append({"error": str(exc)})
         return result
@@ -1935,42 +1969,73 @@ class AlphaCAM:
 
     # ---- View control ----------------------------------------------------
 
+    #: View directions as (label, view vector). ``ViewWindow.SetViewDirection``
+    #: takes an (X, Y, Z) *view vector*, not an index -- passing an int raises
+    #: "无效的参数数目" (DISP_E_BADPARAMCOUNT).
+    _VIEW_VECTORS = {
+        0: ("Top", (0.0, 0.0, 1.0)),
+        1: ("Front", (0.0, -1.0, 0.0)),
+        2: ("Right", (1.0, 0.0, 0.0)),
+        3: ("Back", (0.0, 1.0, 0.0)),
+        4: ("Left", (-1.0, 0.0, 0.0)),
+        5: ("Bottom", (0.0, 0.0, -1.0)),
+        6: ("SW Isometric", (-1.0, -1.0, 1.0)),
+        7: ("SE Isometric", (1.0, -1.0, 1.0)),
+    }
+
     def view_zoom_extents(self) -> dict:
-        """Zoom to extents (fit all geometry on screen)."""
-        try:
-            vw = self._safe_get(self._app.ActiveDrawing, "ViewWindow")
-            if vw:
-                vw.ZoomExtents()
-                return {"status": "ok", "action": "zoom_extents"}
+        """Zoom to extents (fit all geometry on screen).
+
+        API note: the view property on Drawing is ``CurrentViewWindow`` (there
+        is no ``Drawing.ViewWindow``), and ``ViewWindow`` has no ``ZoomExtents``
+        method at all. The working call is ``Drawing.ZoomAll()``.
+        """
+        drw = self.active_drawing
+        if drw is None:
             return {"status": "error", "message": "No active drawing"}
+        try:
+            drw.ZoomAll()
+            return {"status": "ok", "action": "zoom_extents"}
         except Exception as e:
             return {"status": "error", "message": str(e)}
 
     def view_zoom_window(self, x1: float, y1: float,
-                         x2: float, y2: float) -> dict:
-        """Zoom to a rectangular window."""
-        try:
-            vw = self._safe_get(self._app.ActiveDrawing, "ViewWindow")
-            if vw:
-                vw.ZoomWindow(x1, y1, x2, y2)
-                return {"status": "ok", "action": "zoom_window"}
+                         x2: float, y2: float,
+                         margin_percent: float = 5) -> dict:
+        """Zoom to a rectangular window.
+
+        API note: ``ViewWindow`` has no ``ZoomWindow``; the supported call is
+        ``Drawing.ZoomToBox(X1, Y1, X2, Y2, MarginPerCent)``.
+        """
+        drw = self.active_drawing
+        if drw is None:
             return {"status": "error", "message": "No active drawing"}
+        try:
+            drw.ZoomToBox(float(x1), float(y1), float(x2), float(y2),
+                          float(margin_percent))
+            return {"status": "ok", "action": "zoom_window"}
         except Exception as e:
             return {"status": "error", "message": str(e)}
 
     def view_set_direction(self, direction: int) -> dict:
         """Set view direction: 0=Top, 1=Front, 2=Right, 3=Back,
         4=Left, 5=Bottom, 6=SW Isometric, 7=SE Isometric."""
-        directions = ["Top", "Front", "Right", "Back",
-                      "Left", "Bottom", "SW Isometric", "SE Isometric"]
-        try:
-            vw = self._safe_get(self._app.ActiveDrawing, "ViewWindow")
-            if vw:
-                vw.SetViewDirection(direction)
-                label = directions[direction] if 0 <= direction < len(directions) else str(direction)
-                return {"status": "ok", "action": "set_view_direction",
-                        "direction": label}
+        entry = self._VIEW_VECTORS.get(int(direction))
+        if entry is None:
+            return {"status": "error",
+                    "message": f"Unknown view direction: {direction}"}
+        label, vector = entry
+        drw = self.active_drawing
+        if drw is None:
             return {"status": "error", "message": "No active drawing"}
+        try:
+            vw = self._safe_get(drw, "CurrentViewWindow", None)
+            if vw is None:
+                return {"status": "error",
+                        "message": "CurrentViewWindow unavailable"}
+            vw.SetViewDirection(*vector)
+            return {"status": "ok", "action": "set_view_direction",
+                    "direction": label}
         except Exception as e:
             return {"status": "error", "message": str(e)}
 
